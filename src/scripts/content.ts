@@ -1,22 +1,51 @@
-import { updateDOM } from './internal';
+import { getTable, updateDOM } from './internal';
 
-/**
- * Update the DOM.
- * If our elements have not been added, wait 500 ms and try again.
- * If we have tried 5 times, give up.
- * @param attempts - The number of times we have tried to update the DOM
- */
-async function main(attempts: number) {
-  setTimeout(async () => await updateDOM(), 500);
-  const grsElements = document.getElementsByClassName('grs');
-  if (grsElements.length < 2) {
-    if (attempts >= 4) {
-      console.warn('GRS: Could not find any elements to update, stopping.');
-      return false;
-    }
-    setTimeout(async () => await main((attempts += 1)), 500);
-  } else {
-    return true;
+let generation = 0;
+let running = false;
+
+// Serialize updates so slow API requests cannot start overlapping retries.
+async function main() {
+  generation += 1;
+  if (running) {
+    return;
+  }
+  running = true;
+  try {
+    let currentGeneration: number;
+    do {
+      currentGeneration = generation;
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        if (currentGeneration !== generation) {
+          break;
+        }
+        let result: boolean | undefined;
+        try {
+          result = await updateDOM();
+        } catch (error) {
+          if (attempt === 4) {
+            console.error(
+              'GRS: Could not update repository sizes after retries.',
+              error
+            );
+            break;
+          }
+          continue;
+        }
+        if (result !== undefined) {
+          break;
+        }
+        if (attempt === 4) {
+          console.debug(
+            'GRS: No file list ready on this page; stopping retries.'
+          );
+        }
+      }
+    } while (currentGeneration !== generation);
+  } catch (error) {
+    console.error('GRS: Could not update repository sizes.', error);
+  } finally {
+    running = false;
   }
 }
 
@@ -33,6 +62,25 @@ async function main(attempts: number) {
 chrome.runtime.onMessage.addListener(function (request, sender, sendResponse) {
   if (request.event === 'grs-update') {
     sendResponse(true);
-    setTimeout(async () => await main(0), 750);
+    void main();
   }
 });
+
+// Background tabs can hydrate their file list after the initial retry window.
+let observedTable = getTable();
+let observedAnchor = observedTable?.querySelector('a.Link--primary');
+const observer = new MutationObserver(() => {
+  const table = getTable();
+  const anchor = table?.querySelector('a.Link--primary');
+  if (table === observedTable && anchor === observedAnchor) {
+    return;
+  }
+  observedTable = table;
+  observedAnchor = anchor;
+  if (table && anchor) {
+    void main();
+  }
+});
+observer.observe(document.documentElement, { childList: true, subtree: true });
+
+void main();

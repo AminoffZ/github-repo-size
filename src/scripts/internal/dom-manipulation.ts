@@ -51,7 +51,6 @@ function expandFirstTd() {
  */
 function insertSizeColumn() {
   if (getSizeLabel()) {
-    console.warn('Size label already exists.');
     return;
   }
 
@@ -143,15 +142,16 @@ function setTotalSize(repoInfo: GitHubTree) {
  * This is the main function that is called when the DOM should be updated.
  */
 export async function updateDOM() {
+  const pathname = window.location.pathname;
   const table = getTable();
   if (!table) {
-    console.warn('Could not find file table.');
+    console.debug('GRS: No repository file table on this page.');
     return;
   }
 
   const anchors = getFileAnchors(table);
   if (!anchors || anchors.length === 0) {
-    console.warn('Could not find any file anchors.');
+    console.debug('GRS: Repository file list is empty or still loading.');
     return;
   }
 
@@ -171,12 +171,21 @@ export async function updateDOM() {
     pathObject.owner + '/' + pathObject.repo,
     branch
   );
+  // React may replace the list while a slow tree request is in flight.
+  if (
+    window.location.pathname !== pathname ||
+    getTable() !== table ||
+    !table.isConnected ||
+    Array.from(anchors).some((anchor) => !table.contains(anchor))
+  ) {
+    return;
+  }
   if (!repoInfo || !repoInfo.tree) {
     const warnMessage = `
     Could not get repo info, aborting...\n
     Click the extension button to see remaining requests.\n
     If you see 0 remaining requests, you have exceeded the rate limit.\n
-    Use OAuth or a personal access token to increase the rate limit.
+    Use a personal access token to increase the rate limit.
     `;
     console.warn(warnMessage);
     return false;
@@ -221,4 +230,6 @@ export async function updateDOM() {
       insertToFileExplorer(anchor, span);
     }
   });
+
+  return true;
 }
