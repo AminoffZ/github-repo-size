@@ -4,62 +4,46 @@ import { storage } from '../shared';
  * Listen for navigation events and send a message to the content script
  * to update the DOM. This is needed because GitHub uses pushState to
  * navigate between pages. This means that the content script is not
- * reloaded when the user navigates to a new page. We need to send a
- * message to the content script to update the DOM. We only send the
- * message every other time to avoid sending the message twice when
- * navigating to a new page.
+ * reloaded when the user navigates to a new page. Notify the content
+ * script in the navigating tab, including tabs that are not active.
  * @see https://developer.chrome.com/docs/extensions/reference/webNavigation/#event-order
  */
 function setupNavigationHandler() {
-  const redirects: { [url: string]: number } = {};
-
   chrome.webNavigation.onHistoryStateUpdated.addListener(function (details) {
     const url = new URL(details.url);
-    if (url.hostname !== 'github.com') {
+    if (url.hostname !== 'github.com' || details.frameId !== 0) {
       return;
     }
-    redirects[url.href] = (redirects[url.href] || 0) + 1;
-    if ((redirects[url.href] + 1) % 2 == 0) {
-      return;
-    }
-    chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
-      const activeTab = tabs[0];
-      if (!activeTab) {
-        return;
-      }
-      sendMessageWithRetry(activeTab.id!, { event: 'grs-update' });
-    });
+    notifyContentScript(details.tabId);
   });
 }
 
 /**
- * Send a message to the content script. If the message fails to send,
- * retry sending the message a few times.
+ * Notify an existing content script. Older tabs may have no receiver
+ * after an extension reload; their next page load initializes itself.
  *
  * @param tabId - The ID of the tab to send the message to
- * @param message - The message to send
- * @param attemptsLeft - The number of attempts left to send the message
  * @see https://developer.chrome.com/docs/extensions/mv3/messaging/#sending-messages
  */
-function sendMessageWithRetry(
-  tabId: number,
-  message: { event: string },
-  attemptsLeft = 3
-) {
-  chrome.tabs.sendMessage(tabId, message, async function (response) {
-    // If an error occurs and there are attempts left, retry sending the message
-    if (chrome.runtime.lastError || !response) {
-      console.error(chrome.runtime.lastError);
-      if (attemptsLeft > 0) {
-        console.info(`Retrying... Attempts left: ${attemptsLeft}`);
-        setTimeout(() => {
-          sendMessageWithRetry(tabId, message, attemptsLeft - 1);
-        }, 1000); // Wait 1 second before retrying
-      } else {
-        console.error('Failed to send message after all attempts');
+function notifyContentScript(tabId: number) {
+  chrome.tabs.sendMessage(tabId, { event: 'grs-update' }, function (response) {
+    const error = chrome.runtime.lastError;
+    if (error) {
+      const message = error.message ?? 'Unknown messaging error';
+      if (
+        message.includes('Receiving end does not exist') ||
+        message.includes('No tab with id')
+      ) {
+        console.debug('GRS: Tab has no content script or was closed.', message);
+        return;
       }
-    } else {
-      console.info('Message sent successfully', response);
+      console.error(`GRS: Could not notify tab ${tabId}: ${message}`);
+      return;
+    }
+    if (!response) {
+      console.error(
+        `GRS: Content script in tab ${tabId} did not acknowledge the update.`
+      );
     }
   });
 }
