@@ -11,7 +11,6 @@ const sendMessage = mock(
     reply(true)
 );
 
-mock.module('../src/shared', () => ({ storage: { set: mock(() => {}) } }));
 globalThis.chrome = {
   webNavigation: {
     onHistoryStateUpdated: {
@@ -20,8 +19,11 @@ globalThis.chrome = {
       },
     },
   },
-  runtime: { onInstalled: { addListener: () => {} } },
-  tabs: { sendMessage },
+  runtime: {
+    onInstalled: { addListener: () => {} },
+    onMessage: { addListener: () => {} },
+  },
+  tabs: { sendMessage, onUpdated: { addListener: () => {} } },
 } as unknown as typeof chrome;
 
 afterAll(() => {
@@ -42,6 +44,7 @@ test('notifies the navigating tab on every main-frame GitHub navigation', async 
   expect(sendMessage.mock.calls[0][0]).toBe(42);
   expect(sendMessage.mock.calls[0][1]).toEqual({ event: 'grs-update' });
 
+  onNavigation({ ...details, url: 'http://github.com/' });
   onNavigation({ ...details, frameId: 1 });
   onNavigation({ ...details, url: 'https://example.com/' });
   expect(sendMessage).toHaveBeenCalledTimes(2);
