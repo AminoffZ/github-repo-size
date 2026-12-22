@@ -24,3 +24,13 @@
   height: 16px;
   fill: currentColor;
 }
+
+.grs-size button {
+  background: none;
+  color: inherit;
+  font: inherit;
+  border: none;
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
