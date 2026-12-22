@@ -24,14 +24,12 @@ function API(repo: string, branch: string) {
  * ```ts
  * createHeaders();
  * // Headers {
- * //   'User-Agent': 'AminoffZ/github-repo-size',
  * //   'Authorization': 'Bearer ...'
  * // }
  * ```
  */
 async function createHeaders() {
   const headers = new Headers();
-  headers.append('User-Agent', 'AminoffZ/github-repo-size');
   const token = await getToken();
   if (token) {
     headers.append('Authorization', `Bearer ${token}`);
@@ -51,7 +49,6 @@ async function createHeaders() {
  * // Request {
  * //   url: 'https://api.github.com/repos/AminoffZ/github-repo-size/git/trees/main?recursive=1',
  * //   method: 'GET',
- * //   headers: Headers { 'User-Agent': 'AminoffZ/github-repo-size' },
  * //   ...
  * // }
  * ```
