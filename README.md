@@ -31,6 +31,9 @@ GitHubs API has a limit of 50 (at time of writing) requests per hour for unauthe
 
 Chromium or Firefox based browser.
 
+Click the Size column heading to toggle exact bytes. A ≥ prefix marks a
+lower bound when GitHub returns an incomplete tree. Missing entries show N/A.
+
 ## Installation
 
 For Chrome, install the extension from the [Chrome Web Store](https://chrome.google.com/webstore/detail/github-repo-size/jpdmfnflpdgefbfkafcikmhipofhanfl).

@@ -44,9 +44,3 @@ export type GitHubTree = {
   tree: GitHubTreeItem[];
   truncated: boolean;
 };
-
-export type GRSUpdate = Array<{
-  anchor: HTMLAnchorElement;
-  span: HTMLSpanElement;
-  index: number;
-}>;

@@ -6,7 +6,8 @@
   import TokenStatus from './TokenStatus.svelte';
 
   $: expanded = false;
-  $: tokenValid = false;
+  let tokenValid = false;
+  let revision = 0;
 
   function toggleExpanded() {
     expanded = !expanded;
@@ -15,6 +16,8 @@
 
 <PopupTitle />
 <TokenStatus {tokenValid} />
-<Authenticator on:tokenStatus={(event) => (tokenValid = event.detail)} />
-<TokenInput {expanded} />
+{#key revision}
+  <Authenticator on:tokenStatus={(event) => (tokenValid = event.detail)} />
+{/key}
+<TokenInput {expanded} on:change={() => { tokenValid = false; revision++; }} />
 <Expander {expanded} on:toggle={toggleExpanded} />

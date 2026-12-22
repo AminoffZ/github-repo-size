@@ -1,224 +1,110 @@
 import {
   createSizeLabel,
-  createSizeSpan,
-  createEmptySizeSpan,
   createTotalSizeElement,
   formatBytes,
   getFileAnchors,
-  getFirstTd,
   getNavButtons,
   getPathObject,
+  getPageRef,
   getRepoInfo,
-  getSize,
-  getSizeLabel,
   getTable,
-  getThead,
   getTotalSizeButton,
   getTotalSizeSpan,
 } from '.';
-import type { GRSUpdate, GitHubTree } from './types';
+import { summarizeTree } from './get-size';
 
-/**
- * Insert the size label element into the table head.
- * This is the element that is shown at the top of the size column in the GitHub file browser.
- *
- * @param headRow - The head row element
- * @param th - The size label element
- */
-function insertSizeLabel(headRow: ChildNode, th: HTMLTableCellElement) {
-  if (headRow) {
-    headRow.insertBefore(th, headRow.childNodes[headRow.childNodes.length - 1]);
-  }
-}
-
-/**
- * Expand the navigate up element to span the entire table.
- * This is the element that is shown at the top of the GitHub file browser
- * and is used to navigate up in the file tree.
- */
-function expandFirstTd() {
-  const firstTd = getFirstTd();
-  if (!firstTd) {
-    console.warn('Could not find first td.');
-    return;
-  }
-  firstTd.setAttribute('colspan', '4');
-}
-
-/**
- * Insert the size column into the table on the GitHub file browser.
- * This is the column that displays the size of each file.
- */
-function insertSizeColumn() {
-  if (getSizeLabel()) {
-    console.warn('Size label already exists.');
-    return;
-  }
-
-  const thead = getThead();
-  const headRow = thead?.firstChild;
-  if (!headRow) {
-    return;
-  }
-
-  expandFirstTd();
-
-  const th = createSizeLabel();
-  insertSizeLabel(headRow, th);
-}
-
-/**
- * Insert when in the GitHub file browser.
- *
- * @param anchor - The anchor element as reference
- * @param span - The span element to insert
- */
-function insertToFileExplorer(
-  anchor: HTMLAnchorElement,
-  span: HTMLSpanElement
+function showSize(
+  span: HTMLElement,
+  bytes: number | undefined,
+  partial: boolean,
+  exact: boolean
 ) {
-  const row = anchor.closest('tr');
-  if (!row) {
+  if (bytes === undefined) {
+    span.textContent = 'N/A';
     return;
   }
-
-  const td = row.childNodes[row.childNodes.length - 2].cloneNode(false);
-  if (!(td instanceof HTMLElement)) {
-    return;
-  }
-
-  td.classList.add('grs');
-  td.style.setProperty('text-wrap', 'nowrap');
-  td.style.setProperty('text-align', 'right');
-  td.appendChild(span);
-  row.insertBefore(td, row.childNodes[row.childNodes.length - 1]);
+  const prefix = partial ? '≥ ' : '';
+  span.textContent =
+    prefix + (exact ? bytes.toLocaleString() + ' B' : formatBytes(bytes));
+  span.title =
+    (partial ? 'Incomplete GitHub tree. At least ' : '') +
+    bytes.toLocaleString() +
+    ' bytes';
 }
 
-/**
- * Set the total size of the files in the repository.
- * This concerns the element shown in the navigation bar next to Settings.
- *
- * @param repoInfo - The repo info
- */
-function setTotalSize(repoInfo: GitHubTree) {
-  const navButtons = getNavButtons();
-  if (!navButtons) {
-    return;
-  }
-
-  let totalSizeButton = getTotalSizeButton();
-
-  // Check if total size button already exists
-  if (!totalSizeButton) {
-    totalSizeButton = createTotalSizeElement();
-
-    // If creating the button fails, exit the function
-    if (!totalSizeButton) {
-      return;
-    }
-  }
-
-  const existingCounterSpan = totalSizeButton.querySelector('span.Counter');
-  if (existingCounterSpan) {
-    existingCounterSpan.remove();
-  }
-
-  const span = getTotalSizeSpan(totalSizeButton);
-  if (!span) {
-    return;
-  }
-
-  let totalSize = 0;
-  repoInfo.tree.forEach((item) => {
-    totalSize += item.size ?? 0;
-  });
-
-  span.innerText = formatBytes(totalSize);
-
-  navButtons.appendChild(totalSizeButton);
-}
-
-/**
- * Update the DOM.
- * This is the main function that is called when the DOM should be updated.
- */
 export async function updateDOM() {
+  const pathname = window.location.pathname;
   const table = getTable();
-  if (!table) {
-    console.warn('Could not find file table.');
-    return;
-  }
-
+  if (!table) return;
   const anchors = getFileAnchors(table);
-  if (!anchors || anchors.length === 0) {
-    console.warn('Could not find any file anchors.');
+  const header = table.tHead?.rows[0];
+  if (!anchors?.length || !header) return;
+
+  const ref = getPageRef(pathname);
+  const path = getPathObject(pathname, ref);
+  if (!path.owner || !path.repo) return;
+  if (path.type === 'tree' && (!ref || path.branch !== ref)) return;
+  const tree = await getRepoInfo(`${path.owner}/${path.repo}`, path.branch);
+  const summary = tree?.tree ? summarizeTree(tree) : null;
+  // GitHub may replace the table while a request is in flight.
+  if (
+    window.location.pathname !== pathname ||
+    getPageRef(pathname) !== ref ||
+    getTable() !== table ||
+    Array.from(anchors).some((anchor) => !table.contains(anchor))
+  )
     return;
+
+  const previous =
+    header.querySelector<HTMLButtonElement>('th.grs-size button');
+  let exact = previous?.getAttribute('aria-pressed') === 'true';
+  table
+    .querySelectorAll('td.grs, th.grs-size')
+    .forEach((cell) => cell.remove());
+  getTotalSizeButton()?.remove();
+  if (!summary) return false;
+
+  const { truncated, total: totalBytes } = summary;
+  const sizes = new Map(summary.entries);
+  const label = createSizeLabel();
+  header.insertBefore(label, header.lastElementChild);
+  const up = table.querySelector<HTMLTableCellElement>('tbody td[colspan]');
+  if (up) up.colSpan = header.cells.length;
+  const button = label.querySelector('button')!;
+  const displays: Array<() => void> = [];
+  const nav = getNavButtons();
+  if (nav) {
+    const total = createTotalSizeElement();
+    const span = getTotalSizeSpan(total)!;
+    displays.push(() => showSize(span, totalBytes, truncated, exact));
+    nav.appendChild(total);
   }
 
-  const pathObject = getPathObject();
-  if (!pathObject || !pathObject.owner || !pathObject.repo) {
-    console.warn('Could not get path object.');
-    return;
+  // Responsive layouts can include multiple links for the same row.
+  const seen = new Set<HTMLTableRowElement>();
+  for (const anchor of Array.from(anchors)) {
+    const row = anchor.closest('tr');
+    if (!row || seen.has(row) || row.cells.length < 2) continue;
+    const item = getPathObject(anchor.pathname, ref);
+    if (!item.path || (item.type !== 'tree' && item.type !== 'blob')) continue;
+    seen.add(row);
+    const cell = row.insertCell(row.cells.length - 1);
+    cell.className = 'grs';
+    cell.style.cssText = 'text-align:right;white-space:nowrap';
+    const size = sizes.get(item.path);
+    displays.push(() =>
+      showSize(cell, size, truncated && item.type === 'tree', exact)
+    );
   }
-
-  const type = pathObject.type;
-  let branch = pathObject.branch;
-  if (type !== 'tree' && type !== 'blob') {
-    branch = 'main';
+  function render() {
+    button.textContent = exact ? 'Bytes' : 'Size';
+    button.setAttribute('aria-pressed', String(exact));
+    for (const display of displays) display();
   }
-
-  const repoInfo = await getRepoInfo(
-    pathObject.owner + '/' + pathObject.repo,
-    branch
-  );
-  if (!repoInfo || !repoInfo.tree) {
-    const warnMessage = `
-    Could not get repo info, aborting...\n
-    Click the extension button to see remaining requests.\n
-    If you see 0 remaining requests, you have exceeded the rate limit.\n
-    Use OAuth or a personal access token to increase the rate limit.
-    `;
-    console.warn(warnMessage);
-    return false;
-  }
-
-  const updates: GRSUpdate = [];
-
-  for (let index = 0; index < anchors.length; index++) {
-    const anchor = anchors[index];
-    const anchorPath = anchor.getAttribute('href');
-    if (!anchorPath) {
-      console.warn('Could not get anchor path.');
-      return;
-    }
-
-    const anchorPathObject = getPathObject(anchorPath);
-    let size: number;
-    let span: HTMLSpanElement | undefined;
-    if (!repoInfo.tree.some((file) => file.path === anchorPathObject.path)) {
-      console.warn('Could not find file in repo info.');
-      span = createEmptySizeSpan(anchorPath);
-    } else {
-      size = getSize(anchorPathObject, repoInfo.tree);
-      span = createSizeSpan(anchorPath, size);
-    }
-
-    if (!span) {
-      console.warn('Could not create size span.');
-      return;
-    }
-
-    updates.push({ anchor, span, index });
-  }
-
-  insertSizeColumn();
-
-  setTotalSize(repoInfo);
-
-  updates.forEach(({ anchor, span, index }) => {
-    // for some reason the rows have two td's with name of each file
-    if (index % 2 === 1) {
-      insertToFileExplorer(anchor, span);
-    }
-  });
+  button.onclick = () => {
+    exact = !exact;
+    render();
+  };
+  render();
+  return true;
 }

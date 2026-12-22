@@ -1,64 +1,38 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
-  import { GITHUB_TOKEN_KEY } from '../shared';
-  import { storage } from '../shared';
+  import { createEventDispatcher, onMount } from 'svelte';
+  import { GITHUB_TOKEN_KEY, storage } from '../shared';
 
   export let expanded = false;
+  const dispatch = createEventDispatcher();
+  let token = '';
+  let showToken = false;
+  let savedToken = false;
+  let busy = true;
+  let status = '';
+  $: tokenValid = /^github_pat_[a-zA-Z0-9_]+$/.test(token);
 
-  $: token = '';
-  $: tokenUpdated = false;
-  $: showToken = false;
-  $: tokenValid = token.match(/^github_pat_[a-zA-Z0-9]{22}_[a-zA-Z0-9]{59}$/);
-  $: savedToken = false;
-
-  const readStorage = async (): Promise<string> => {
-    return new Promise((resolve, reject) => {
-      storage.get([GITHUB_TOKEN_KEY], function (result) {
-        if (result[GITHUB_TOKEN_KEY] === undefined) {
-          reject('Token not found');
-        } else {
-          resolve(result[GITHUB_TOKEN_KEY]);
-        }
-      });
-    });
-  };
-
-  async function getGithubToken() {
-    return await readStorage();
+  async function update(action: 'read' | 'save' | 'remove') {
+    busy = true;
+    try {
+      if (action === 'read') {
+        savedToken = Boolean((await storage.get(GITHUB_TOKEN_KEY))[GITHUB_TOKEN_KEY]);
+        return;
+      }
+      if (action === 'save') await storage.set({ [GITHUB_TOKEN_KEY]: token });
+      else await storage.remove(GITHUB_TOKEN_KEY);
+      savedToken = action === 'save';
+      token = '';
+      showToken = false;
+      status = savedToken ? 'Token saved.' : 'Token removed.';
+      dispatch('change');
+    } catch {
+      status = 'Cannot access token storage.';
+    } finally {
+      busy = false;
+    }
   }
 
-  async function setGithubToken() {
-    const obj: { [key: string]: string } = {};
-    obj[GITHUB_TOKEN_KEY] = token;
-    await storage
-      .set(obj)
-      .then(() => {
-        tokenUpdated = true;
-      })
-      .catch((err) => {
-        console.error(err);
-      });
-  }
-
-  async function removeGithubToken() {
-    await storage
-      .remove(GITHUB_TOKEN_KEY)
-      .then(() => (tokenUpdated = true))
-      .catch(console.error);
-  }
-
-  onMount(async () => {
-    await getGithubToken()
-      .then((_token) => {
-        if (typeof _token === 'string') {
-          token = _token;
-          savedToken = true;
-        }
-      })
-      .catch((err) => {
-        console.error(err);
-      });
-  });
+  onMount(() => { void update('read'); });
 </script>
 
 <div
@@ -118,21 +92,21 @@
   </div>
   <div class="mb-1 mt-2 flex justify-center items-center">
     <button
-      disabled={!tokenValid}
+      disabled={busy || !tokenValid}
       class="disabled:opacity-50 font-extrabold rounded text-base bg-ctp-crust px-3 py-1"
-      on:click={setGithubToken}>Set Token</button
+      on:click={() => update('save')}>Set Token</button
     >
   </div>
   <div class="mb-1 mt-2 flex justify-center items-center">
     <button
-      disabled={!savedToken}
+      disabled={busy || !savedToken}
       class="disabled:opacity-50 font-extrabold rounded text-base bg-ctp-crust px-3 py-1"
-      on:click={removeGithubToken}>Remove Token</button
+      on:click={() => update('remove')}>Remove Token</button
     >
   </div>
-  {#if tokenUpdated}
+  {#if status}
     <span class="text-center"
-      >Token updated, refresh the page to see changes.</span
+      >{status}</span
     >
   {:else}
     <br />
