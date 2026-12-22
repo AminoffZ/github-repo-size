@@ -1,4 +1,4 @@
-import { getTable, updateDOM } from './internal';
+import { getPageRef, getTable, updateDOM } from './internal';
 
 let generation = 0;
 let running = false;
@@ -69,14 +69,21 @@ chrome.runtime.onMessage.addListener(function (request, sender, sendResponse) {
 // Background tabs can hydrate their file list after the initial retry window.
 let observedTable = getTable();
 let observedAnchor = observedTable?.querySelector('a.Link--primary');
+let observedRef = getPageRef(window.location.pathname);
 const observer = new MutationObserver(() => {
   const table = getTable();
   const anchor = table?.querySelector('a.Link--primary');
-  if (table === observedTable && anchor === observedAnchor) {
+  const ref = getPageRef(window.location.pathname);
+  if (
+    table === observedTable &&
+    anchor === observedAnchor &&
+    ref === observedRef
+  ) {
     return;
   }
   observedTable = table;
   observedAnchor = anchor;
+  observedRef = ref;
   if (table && anchor) {
     void main();
   }

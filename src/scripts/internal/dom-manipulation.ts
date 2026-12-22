@@ -5,6 +5,7 @@ import {
   getFileAnchors,
   getNavButtons,
   getPathObject,
+  getPageRef,
   getRepoInfo,
   getTable,
   getTotalSizeButton,
@@ -39,13 +40,16 @@ export async function updateDOM() {
   const header = table.tHead?.rows[0];
   if (!anchors?.length || !header) return;
 
-  const path = getPathObject();
+  const ref = getPageRef(pathname);
+  const path = getPathObject(pathname, ref);
   if (!path.owner || !path.repo) return;
+  if (path.type === 'tree' && (!ref || path.branch !== ref)) return;
   const tree = await getRepoInfo(`${path.owner}/${path.repo}`, path.branch);
   const summary = tree?.tree ? summarizeTree(tree) : null;
   // GitHub may replace the table while a request is in flight.
   if (
     window.location.pathname !== pathname ||
+    getPageRef(pathname) !== ref ||
     getTable() !== table ||
     Array.from(anchors).some((anchor) => !table.contains(anchor))
   )
@@ -81,13 +85,13 @@ export async function updateDOM() {
   for (const anchor of Array.from(anchors)) {
     const row = anchor.closest('tr');
     if (!row || seen.has(row) || row.cells.length < 2) continue;
-    const item = getPathObject(anchor.pathname);
+    const item = getPathObject(anchor.pathname, ref);
     if (!item.path || (item.type !== 'tree' && item.type !== 'blob')) continue;
     seen.add(row);
     const cell = row.insertCell(row.cells.length - 1);
     cell.className = 'grs';
     cell.style.cssText = 'text-align:right;white-space:nowrap';
-    const size = sizes.get(decodeURIComponent(item.path));
+    const size = sizes.get(item.path);
     displays.push(() =>
       showSize(cell, size, truncated && item.type === 'tree', exact)
     );

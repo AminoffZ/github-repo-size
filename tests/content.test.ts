@@ -4,8 +4,10 @@ const originalChrome = globalThis.chrome;
 const originalSetTimeout = globalThis.setTimeout;
 const originalDocument = globalThis.document;
 const originalObserver = globalThis.MutationObserver;
+const originalWindow = globalThis.window;
 let onMutation: () => void;
 let currentTable: { querySelector: () => object } | null = null;
+let currentRef: string | undefined = 'main';
 const timers: Array<() => void> = [];
 const updateDOM = mock(async (): Promise<boolean | undefined> => true);
 let onMessage: (
@@ -17,7 +19,11 @@ let onMessage: (
 mock.module('../src/scripts/internal', () => ({
   updateDOM,
   getTable: () => currentTable,
+  getPageRef: () => currentRef,
 }));
+globalThis.window = {
+  location: { pathname: '/owner/repo' },
+} as unknown as Window & typeof globalThis;
 globalThis.document = { documentElement: {} } as unknown as Document;
 globalThis.MutationObserver = class {
   constructor(callback: () => void) {
@@ -49,6 +55,7 @@ afterAll(() => {
   globalThis.setTimeout = originalSetTimeout;
   globalThis.document = originalDocument;
   globalThis.MutationObserver = originalObserver;
+  globalThis.window = originalWindow;
   mock.restore();
 });
 
@@ -107,7 +114,8 @@ test('updates on direct load, retries missing DOM, and serializes navigation', a
   expect(timers).toHaveLength(0);
 
   // Hydration replacing a table starts a new update, unlike our own cells.
-  currentTable = { querySelector: () => ({}) };
+  const nextAnchor = {};
+  currentTable = { querySelector: () => nextAnchor };
   onMutation();
   await tick();
   expect(updateDOM).toHaveBeenCalledTimes(13);
@@ -118,5 +126,12 @@ test('updates on direct load, retries missing DOM, and serializes navigation', a
   expect(timers).toHaveLength(1);
   await tick();
   expect(updateDOM).toHaveBeenCalledTimes(15);
+  expect(timers).toHaveLength(0);
+
+  currentRef = 'feature/demo';
+  onMutation();
+  await tick();
+  expect(updateDOM).toHaveBeenCalledTimes(16);
+  onMutation();
   expect(timers).toHaveLength(0);
 });

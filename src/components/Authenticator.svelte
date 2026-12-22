@@ -3,37 +3,22 @@
   import { getToken } from '../shared';
 
   const dispatch = createEventDispatcher();
-
-  let rate:
-    | {
-        limit: number;
-        remaining: number;
-        reset: number;
-        used: 0;
-        resource: string;
-      }
-    | undefined;
-
-  $: rate;
-
-  onMount(async () => {
-    await testToken();
-  });
+  let remaining = '...';
 
   async function testToken() {
-    const token = await getToken();
-    const headers: { [key: string]: any } = {};
-    if (token) {
-      headers['Authorization'] = `Bearer ${token}`;
-    }
-    const res = await fetch('https://api.github.com/rate_limit', {
-      headers: headers,
-    });
-    res.json().then((data) => {
-      rate = data.rate;
-    });
-    if (res.status === 200 && token) {
-      dispatch('tokenStatus', true);
+    try {
+      const token = await getToken();
+      const res = await fetch('https://api.github.com/rate_limit', {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) {
+        remaining = res.status === 401 ? 'Invalid token' : 'Unavailable';
+        return;
+      }
+      remaining = String((await res.json()).rate.remaining);
+      dispatch('tokenStatus', Boolean(token));
+    } catch {
+      remaining = 'Unavailable';
     }
   }
 
@@ -43,6 +28,8 @@
       data: 'https://pyamttwvpgnenxtwmire.supabase.co/auth/v1/authorize?provider=github&redirect_to=https%3A%2F%2Faminoffz.github.io%2Fgithub-repo-size%2Fauth',
     });
   }
+
+  onMount(() => { void testToken(); });
 </script>
 
 <div class="pb-1 flex justify-center items-center">
@@ -52,11 +39,4 @@
     >Authenticate</button
   >
 </div>
-<div class="pb-3 flex justify-center items-center gap-1">
-  <div>Calls remaining:</div>
-  {#if rate}
-    <div>{rate?.remaining}</div>
-  {:else}
-    <div>0</div>
-  {/if}
-</div>
+<div class="pb-3 text-center">Calls remaining: {remaining}</div>
